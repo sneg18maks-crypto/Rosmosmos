@@ -1,51 +1,64 @@
-name: Build Android APK
+name: Build Flutter APK
 
 on:
   push:
     branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
-  build-apk:
+  build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Скачать код из репозитория
         uses: actions/checkout@v4
 
-      - name: Set up Java (JDK 17)
-        uses: actions/setup-java@v5
+      - name: Настройка Java 21
+        uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
-      - name: Set up Flutter
+      - name: Настройка Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
           cache: true
 
-      - name: Generate Android project & apply patch
+      - name: Исправить код, настроить и собрать APK
         run: |
-          if [ ! -d "android" ]; then
-            flutter create --platforms=android .
+          # Находим папку с pubspec.yaml (в корне или внутри oduvanchik)
+          PROJECT_DIR=$(dirname $(find . -name "pubspec.yaml" | head -n 1))
+          echo "Папка проекта: $PROJECT_DIR"
+          cd "$PROJECT_DIR"
+
+          # Добавляем недостающий импорт в map_card.dart, если его там нет
+          if [ -f "lib/map_card.dart" ]; then
+            if ! grep -q "package:flutter/foundation.dart" lib/map_card.dart; then
+              sed -i "1i import 'package:flutter/foundation.dart';" lib/map_card.dart
+            fi
           fi
+
+          # Создаем папку android
+          flutter create --platforms=android .
+
+          # Запускаем скрипт настройки Android (разрешения и манифест)
           if [ -f "tools/patch_android.sh" ]; then
             chmod +x tools/patch_android.sh
             ./tools/patch_android.sh
           fi
 
-      - name: Get Flutter dependencies
-        run: flutter pub get
+          # Скачиваем зависимости
+          flutter pub get
 
-      - name: Build Release APK
-        run: flutter build apk --release
+          # Собираем релизный APK
+          flutter build apk --release
 
-      - name: Upload APK artifact
+          # Копируем APK в корень для выгрузки
+          cp build/app/outputs/flutter-apk/app-release.apk $GITHUB_WORKSPACE/oduvanchik-release.apk
+
+      - name: Сохранить готовый APK
         uses: actions/upload-artifact@v4
         with:
-          name: oduvanchik-release-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
+          name: oduvanchik-apk
+          path: oduvanchik-release.apk
